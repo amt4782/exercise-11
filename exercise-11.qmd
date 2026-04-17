@@ -1,0 +1,89 @@
+---
+title: "exercise-11"
+format: html
+editor: visual
+---
+
+```{r}
+library(tidyverse)
+library(skimr)
+library(MASS)
+library(AICcmodavg)
+library(MuMIn)
+
+# importing data
+f <- "https://raw.githubusercontent.com/difiore/ada-datasets/main/Mammal_lifehistories_v2.txt"
+d <- read_tsv(f, col_names = TRUE)
+skim(d)
+
+# replacing placeholder values with NA
+d[d == -999] <- NA
+
+# removing unnecessary variables and renaming relevant ones
+d <- d |>
+  dplyr::select(-`litter size`, -refs) |>
+  rename(`maxlife(mo)` = `max. life(mo)`, `weanmass(g)` = `wean mass(g)`)
+
+# log transforming all numeric variables
+# I was unsure on whether I was supposed to transform all of them or excluding maxlife and weanmass
+d <- d |>
+  mutate(across(where(is.numeric), log))
+
+# creating variables for each of the relevant residuals
+d <- d |>
+  mutate(
+    relGest = resid(lm(`gestation(mo)` ~ `mass(g)`, data = d, na.action = na.exclude)),
+    relWean = resid(lm(`weaning(mo)` ~ `mass(g)`, data = d, na.action = na.exclude)),
+    relAFR = resid(lm(`AFR(mo)` ~ `mass(g)`, data = d, na.action = na.exclude)),
+    relLife = resid(lm(`maxlife(mo)` ~ `mass(g)`, data = d, na.action = na.exclude)),
+    relNewbornMass = resid(lm(`newborn(g)` ~ `mass(g)`, data = d, na.action = na.exclude)),
+    relWeaningMass = resid(lm(`weanmass(g)` ~ `mass(g)`, data = d, na.action = na.exclude))
+  )
+
+# Creating plots of residuals by order
+(p1 <- ggplot(data = d, aes(x = order, y = relLife)) +
+    geom_boxplot() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)))
+# Primates have the largest residual life span
+
+(p2 <- ggplot(data = d, aes(x = order, y = relNewbornMass)) +
+    geom_boxplot() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)))
+# Macroscelidea have the largest mean newborn mass residuals
+
+(p3 <- ggplot(data = d, aes(x = order, y = relWeaningMass)) +
+    geom_boxplot() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)))
+# Perissodactyla have the largest mean residual weaning mass
+
+# removing NA values from relevant variables
+d <- d |>
+  drop_na(`maxlife(mo)`, `gestation(mo)`, `newborn(g)`, `weaning(mo)`,
+          `weanmass(g)`, `litters/year`, `mass(g)`)
+
+# Using backward selection to find the best model
+m0 <- lm(data = d, `maxlife(mo)` ~ `gestation(mo)` + `newborn(g)` + `weaning(mo)` + `weanmass(g)` + `litters/year` + `mass(g)`) # full model
+drop1(m0, test = "F") # identifying lowest F statistic
+m1 <- update(m0, . ~ . - `weanmass(g)`) # removing it to make smaller model
+drop1(m1, test = "F")
+m2 <- update(m1, . ~ . - `newborn(g)`)
+drop1(m2, test = "F") # all predictors are significant
+aictab(list(m0, m1, m2), c("m0", "m1", "m2")) # checking AICc of each model to find best fit
+# The best model for maxlife is m2 according to AICc which consists of gestation(mo), weaning(mo), litters/year, and mass(g)
+# none of the models had a delta AICc of >4
+
+# Doing the same for AFR
+m0 <- lm(data = d, `AFR(mo)` ~ `gestation(mo)` + `newborn(g)` + `weaning(mo)` + `weanmass(g)` + `litters/year` + `mass(g)`)
+drop1(m0, test = "F")
+m1 <- update(m0, . ~ . - `newborn(g)`)
+drop1(m1, test = "F")
+m2 <- update(m1, . ~ . - `weanmass(g)`)
+drop1(m2, test = "F")
+m3 <- update(m2, . ~ . - `mass(g)`)
+drop1(m3, test = "F") # all predictors are significant
+aictab(list(m0, m1, m2, m3), c("m0", "m1", "m2", "m3"))
+# The best model for AFR(mo) according to AICc is m2 which consists of gestation(mo), weaning(mo), litters/year, and mass(g)
+# only m0 had a delta AICc of >4
+
+# I could not get the final plots to work :(
+```
